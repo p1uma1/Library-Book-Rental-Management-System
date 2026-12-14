@@ -249,3 +249,22 @@ a:hover {
   font-weight: 600;
   border-bottom-color: var(--border-subtle);
 }
+
+/* Minimal Alerts */
+.alert-error {
+  background-color: #fbf3f3;
+  color: #9b2c2c;
+  border: 1px solid #e6cece;
+}
+
+.alert-confirmed {
+  background-color: #f2f7f3;
+  color: #2d5a3d;
+  border: 1px solid #d4e4d8;
+}
+
+.alert-neutral {
+  background-color: var(--surface);
+  color: var(--bs-secondary-color);
+  border: 1px solid var(--border-subtle);
+}

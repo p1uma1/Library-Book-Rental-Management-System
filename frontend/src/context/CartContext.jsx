@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { RENTAL_FEE_PER_BOOK, getBookFormats } from '../data/mockBooks'
 import { useAuth } from './AuthContext'
 
@@ -51,36 +51,27 @@ function mergeCartItems(baseItems, incomingItems) {
   return merged
 }
 
-export function CartProvider({ children }) {
-  const { user } = useAuth()
-  const userId = user?.id ?? null
-
-  const [items, setItems] = useState(() => {
-    if (userId) {
-      return readCart(getUserCartKey(userId))
-    }
+function loadInitialCart(userId) {
+  if (!userId) {
     return readCart(GUEST_CART_KEY)
-  })
+  }
 
-  // Switch between guest cart and per-user cart (merging guest items on login)
-  useEffect(() => {
-    if (userId) {
-      const userKey = getUserCartKey(userId)
-      const savedUserCart = readCart(userKey)
-      const guestCart = readCart(GUEST_CART_KEY)
+  const userKey = getUserCartKey(userId)
+  const savedUserCart = readCart(userKey)
+  const guestCart = readCart(GUEST_CART_KEY)
 
-      if (guestCart.length > 0) {
-        const merged = mergeCartItems(savedUserCart, guestCart)
-        writeCart(userKey, merged)
-        localStorage.removeItem(GUEST_CART_KEY)
-        setItems(merged)
-      } else {
-        setItems(savedUserCart)
-      }
-    } else {
-      setItems(readCart(GUEST_CART_KEY))
-    }
-  }, [userId])
+  if (guestCart.length > 0) {
+    const merged = mergeCartItems(savedUserCart, guestCart)
+    writeCart(userKey, merged)
+    localStorage.removeItem(GUEST_CART_KEY)
+    return merged
+  }
+
+  return savedUserCart
+}
+
+function CartSessionProvider({ userId, children }) {
+  const [items, setItems] = useState(() => loadInitialCart(userId))
 
   const updateAndPersist = (updater) => {
     setItems((prev) => {
@@ -181,6 +172,17 @@ export function CartProvider({ children }) {
     >
       {children}
     </CartContext.Provider>
+  )
+}
+
+export function CartProvider({ children }) {
+  const { user } = useAuth()
+  const userId = user?.id ?? null
+
+  return (
+    <CartSessionProvider key={userId ?? 'guest'} userId={userId}>
+      {children}
+    </CartSessionProvider>
   )
 }
 
