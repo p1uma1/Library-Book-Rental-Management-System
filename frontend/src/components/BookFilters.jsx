@@ -1,0 +1,68 @@
+export default function BookFilters({
+  search,
+  onSearchChange,
+  category,
+  onCategoryChange,
+  categories = [],
+  format,
+  onFormatChange,
+  formats = [],
+  availability,
+  onAvailabilityChange,
+  availabilities = [],
+}) {
+  return (
+    <div className="row g-2 mb-4">
+      <div className="col-12 col-md-6">
+        <input
+          type="search"
+          className="form-control"
+          placeholder="Search by title, author, or description..."
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+        />
+      </div>
+      <div className="col-12 col-sm-4 col-md-2">
+        <select
+          className="form-select"
+          value={category}
+          onChange={(e) => onCategoryChange(e.target.value)}
+        >
+          <option value="">All Categories</option>
+          {categories.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="col-12 col-sm-4 col-md-2">
+        <select
+          className="form-select"
+          value={format}
+          onChange={(e) => onFormatChange(e.target.value)}
+        >
+          <option value="">All Formats</option>
+          {formats.map((fmt) => (
+            <option key={fmt} value={fmt}>
+              {fmt}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="col-12 col-sm-4 col-md-2">
+        <select
+          className="form-select"
+          value={availability}
+          onChange={(e) => onAvailabilityChange(e.target.value)}
+        >
+          {availabilities.map((avl) => (
+            <option key={avl} value={avl}>
+              {avl}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  )
+}
