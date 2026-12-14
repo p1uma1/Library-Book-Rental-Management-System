@@ -1,5 +1,17 @@
 import mongoose from "mongoose";
-import { BOOK_CATEGORIES } from "../constants/bookConstants.js";
+
+export const BOOK_CATEGORIES = [
+    "Fiction",
+    "Non-Fiction",
+    "Academic",
+    "Comics"
+];
+
+export const BOOK_FORMATS = [
+    "hardcover",
+    "paperback",
+    "ebook"
+];
 
 const inventorySchema = new mongoose.Schema(
     {
