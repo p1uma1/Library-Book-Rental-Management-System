@@ -51,7 +51,3 @@ formats: {
 - Use JWT-based authentication and derive cart/order ownership from the verified token. Follow the existing Bearer-token API contract.
 - Seed at least 20 distinct books from an array of objects. Store covers in GridFS, support Multer uploads and serve images through the backend.
 
-## Assumptions and Remaining Decisions
-
-- Physical books are collected at the library; payments and digital access are simulated. Returns and licence restoration are outside the stated assignment scope.
-- Finalize the guest-cart conflict policy, token storage, duplicate checkout prevention and email retry handling during implementation.
