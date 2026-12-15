@@ -4,14 +4,66 @@ services:
     container_name: library-mongodb
     hostname: mongodb
     restart: unless-stopped
-
     ports:
       - "127.0.0.1:27017:27017"
-
     volumes:
       - mongo_data:/data/db
       - mongo_config:/data/configdb
       - mongo_search:/data/mongot
+
+  seed:
+    profiles: ["app"]
+    build:
+      context: ./backend
+    container_name: library-seed
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/library?directConnection=true
+      ATLAS_SEARCH_INDEX: ${ATLAS_SEARCH_INDEX:-books_search}
+    command: ["npm", "run", "seed"]
+
+  backend:
+    profiles: ["app"]
+    build:
+      context: ./backend
+    container_name: library-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    environment:
+      PORT: 5000
+      MONGODB_URI: mongodb://mongodb:27017/library?directConnection=true
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+      JWT_SECRET: ${JWT_SECRET:-dev_docker_jwt_secret_change_me}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      ATLAS_SEARCH_INDEX: ${ATLAS_SEARCH_INDEX:-books_search}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: "${SMTP_FROM:-Library Book Rental <no-reply@library.local>}"
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+    container_name: library-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
 
 volumes:
   mongo_data:

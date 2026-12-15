@@ -221,7 +221,7 @@ export default function Checkout() {
               <span className="fs-5 fw-semibold">${totalFee.toFixed(2)}</span>
             </div>
             <p className="text-body-secondary small mb-3">
-              Simulated checkout &mdash; no real payment is processed ($
+              checkout ($
               {RENTAL_FEE_PER_BOOK.toFixed(2)} flat fee per copy, {RENTAL_DURATION_DAYS}-day
               rental).
             </p>
