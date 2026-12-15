@@ -1,11 +1,40 @@
 import { Link } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
-import { RENTAL_FEE_PER_BOOK } from '../data/mockBooks'
+import { RENTAL_FEE_PER_BOOK, formatFormatLabel } from '../constants/books'
+
+function describeAdjustment(adj) {
+  const title = adj.title || 'Selected book'
+  const format = formatFormatLabel(adj.format)
+  switch (adj.reason) {
+    case 'capped_to_available_stock':
+      return `"${title}" (${format}) adjusted from ${adj.requestedQuantity} to ${adj.appliedQuantity} based on available stock.`
+    case 'out_of_stock':
+      return `"${title}" (${format}) was removed because it is currently out of stock.`
+    case 'format_not_offered':
+      return `"${title}" (${format}) was removed because this format is no longer offered.`
+    default:
+      return `"${title}" (${format}) was removed because it is no longer available.`
+  }
+}
 
 export default function Cart() {
   const { isAuthenticated } = useAuth()
-  const { items, totalItems, totalFee, updateQuantity, removeFromCart, getItemQuantity } = useCart()
+  const {
+    items,
+    totalItems,
+    totalFee,
+    loading,
+    mutating,
+    error,
+    clearError,
+    mergeAdjustments,
+    dismissMergeAdjustments,
+    updateQuantity,
+    removeFromCart,
+  } = useCart()
+
+  const hasOutOfStockItems = items.some((item) => item.inStock === false)
 
   return (
     <section>
@@ -16,7 +45,46 @@ export default function Cart() {
         </span>
       </div>
 
-      {items.length === 0 ? (
+      {mergeAdjustments.length > 0 && (
+        <div
+          className="alert alert-neutral d-flex justify-content-between align-items-start gap-3 small mb-3"
+          role="status"
+        >
+          <div>
+            <div className="fw-semibold mb-1">Cart updated after sign-in</div>
+            <ul className="mb-0 ps-3">
+              {mergeAdjustments.map((adj, index) => (
+                <li key={`${adj.bookId}-${adj.format}-${index}`}>{describeAdjustment(adj)}</li>
+              ))}
+            </ul>
+          </div>
+          <button
+            type="button"
+            className="btn-close btn-sm"
+            aria-label="Dismiss notice"
+            onClick={dismissMergeAdjustments}
+          />
+        </div>
+      )}
+
+      {error && (
+        <div
+          className="alert alert-error d-flex justify-content-between align-items-center gap-3 py-2 px-3 small mb-3"
+          role="alert"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn-close btn-sm"
+            aria-label="Dismiss error"
+            onClick={clearError}
+          />
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card p-4 text-center text-body-secondary">Loading your cart...</div>
+      ) : items.length === 0 ? (
         <div className="card p-4">
           <p className="text-body-secondary mb-3">Your cart is empty.</p>
           <div>
@@ -29,8 +97,7 @@ export default function Cart() {
         <div className="card">
           <ul className="list-group list-group-flush">
             {items.map((item) => {
-              const totalForBook = getItemQuantity(item.id)
-              const atMaxCopies = totalForBook >= item.availableCopies
+              const atMaxCopies = item.quantity >= (item.availableCopies ?? 0)
               const lineFee = (item.quantity * RENTAL_FEE_PER_BOOK).toFixed(2)
 
               return (
@@ -48,16 +115,21 @@ export default function Cart() {
                     />
                     <div>
                       <div className="d-flex flex-wrap align-items-center gap-2">
-                        <Link to={`/books/${item.id}`} className="fw-medium">
+                        <Link to={`/books/${item.bookId}`} className="fw-medium">
                           {item.title}
                         </Link>
-                        <span className="badge badge-neutral">{item.format}</span>
+                        <span className="badge badge-neutral">
+                          {formatFormatLabel(item.format)}
+                        </span>
                       </div>
                       <div className="text-body-secondary small">
                         {item.author} &middot; {item.category}
                       </div>
                       <div className="text-body-secondary small">
                         ${lineFee} ({item.availableCopies} available)
+                        {item.inStock === false && (
+                          <span className="text-danger ms-2">Exceeds current stock</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -65,12 +137,17 @@ export default function Cart() {
                     <div
                       className="btn-group btn-group-sm"
                       role="group"
-                      aria-label={`Quantity for ${item.title} (${item.format})`}
+                      aria-label={`Quantity for ${item.title} (${formatFormatLabel(item.format)})`}
                     >
                       <button
                         type="button"
                         className="btn btn-outline-secondary"
-                        onClick={() => updateQuantity(item.id, item.format, item.quantity - 1)}
+                        disabled={mutating}
+                        onClick={() =>
+                          updateQuantity(item.bookId, item.format, item.quantity - 1, item.id).catch(
+                            () => {},
+                          )
+                        }
                       >
                         &minus;
                       </button>
@@ -80,8 +157,12 @@ export default function Cart() {
                       <button
                         type="button"
                         className="btn btn-outline-secondary"
-                        disabled={atMaxCopies}
-                        onClick={() => updateQuantity(item.id, item.format, item.quantity + 1)}
+                        disabled={mutating || atMaxCopies}
+                        onClick={() =>
+                          updateQuantity(item.bookId, item.format, item.quantity + 1, item.id).catch(
+                            () => {},
+                          )
+                        }
                       >
                         +
                       </button>
@@ -89,7 +170,10 @@ export default function Cart() {
                     <button
                       type="button"
                       className="btn btn-outline-danger btn-sm"
-                      onClick={() => removeFromCart(item.id, item.format)}
+                      disabled={mutating}
+                      onClick={() =>
+                        removeFromCart(item.bookId, item.format, item.id).catch(() => {})
+                      }
                     >
                       Remove
                     </button>
@@ -106,7 +190,11 @@ export default function Cart() {
                 {!isAuthenticated ? ' · Sign in required at checkout' : ''}
               </div>
             </div>
-            <Link to="/checkout" className="btn btn-primary btn-sm">
+            <Link
+              to="/checkout"
+              className={`btn btn-primary btn-sm ${hasOutOfStockItems ? 'disabled' : ''}`}
+              aria-disabled={hasOutOfStockItems}
+            >
               Proceed to Checkout
             </Link>
           </div>

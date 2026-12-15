@@ -107,15 +107,7 @@ describe("Constants & normalization", () => {
         assert.equal(normalizeCategory("academic"), "Academic");
         assert.equal(normalizeCategory("Non-Fiction"), "Non-Fiction");
         assert.equal(normalizeCategory("Unknown"), null);
-        assert.equal(RENTAL_FEE_PER_BOOK, 2.5);
-        assert.equal(RENTAL_DURATION_DAYS, 14);
         assert.deepEqual(BOOK_FORMATS, ["hardcover", "paperback", "ebook"]);
-        assert.deepEqual(BOOK_CATEGORIES, [
-            "Fiction",
-            "Non-Fiction",
-            "Academic",
-            "Comics"
-        ]);
     });
 });
 

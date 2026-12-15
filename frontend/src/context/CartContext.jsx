@@ -1,15 +1,19 @@
-import { createContext, useContext, useState } from 'react'
-import { RENTAL_FEE_PER_BOOK, getBookFormats } from '../data/mockBooks'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import {
+  RENTAL_FEE_PER_BOOK,
+  getBookFormats,
+  getFormatInventory,
+} from '../constants/books'
+import { cartService } from '../services/api'
 import { useAuth } from './AuthContext'
 
 const CartContext = createContext(null)
 
 const GUEST_CART_KEY = 'library_cart_guest'
-const getUserCartKey = (userId) => `library_cart_user_${userId}`
 
-function readCart(key) {
+function readGuestCart() {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(GUEST_CART_KEY)
     const parsed = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? parsed : []
   } catch {
@@ -17,142 +21,287 @@ function readCart(key) {
   }
 }
 
-function writeCart(key, items) {
-  localStorage.setItem(key, JSON.stringify(items))
+function writeGuestCart(items) {
+  localStorage.setItem(GUEST_CART_KEY, JSON.stringify(items))
 }
 
-function mergeCartItems(baseItems, incomingItems) {
-  const merged = baseItems.map((item) => ({ ...item }))
-
-  for (const incoming of incomingItems) {
-    const maxCopies = incoming.availableCopies ?? incoming.quantity ?? 1
-    const totalForBook = merged
-      .filter((item) => item.id === incoming.id)
-      .reduce((sum, item) => sum + item.quantity, 0)
-    const remaining = Math.max(maxCopies - totalForBook, 0)
-    if (remaining <= 0) continue
-
-    const toAdd = Math.min(incoming.quantity || 1, remaining)
-    const existing = merged.find(
-      (item) => item.id === incoming.id && item.format === incoming.format,
-    )
-
-    if (existing) {
-      existing.quantity += toAdd
-    } else {
-      merged.push({
-        ...incoming,
-        cartKey: `${incoming.id}:${incoming.format}`,
-        quantity: toAdd,
-      })
-    }
-  }
-
-  return merged
-}
-
-function loadInitialCart(userId) {
-  if (!userId) {
-    return readCart(GUEST_CART_KEY)
-  }
-
-  const userKey = getUserCartKey(userId)
-  const savedUserCart = readCart(userKey)
-  const guestCart = readCart(GUEST_CART_KEY)
-
-  if (guestCart.length > 0) {
-    const merged = mergeCartItems(savedUserCart, guestCart)
-    writeCart(userKey, merged)
-    localStorage.removeItem(GUEST_CART_KEY)
-    return merged
-  }
-
-  return savedUserCart
+function clearGuestCartStorage() {
+  localStorage.removeItem(GUEST_CART_KEY)
 }
 
 function CartSessionProvider({ userId, children }) {
-  const [items, setItems] = useState(() => loadInitialCart(userId))
+  const isAuthenticated = Boolean(userId)
+  const [items, setItems] = useState(() => (isAuthenticated ? [] : readGuestCart()))
+  const [loading, setLoading] = useState(isAuthenticated)
+  const [mutating, setMutating] = useState(false)
+  const [error, setError] = useState('')
+  const [mergeAdjustments, setMergeAdjustments] = useState([])
 
-  const updateAndPersist = (updater) => {
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return undefined
+    }
+
+    const controller = new AbortController()
+    let active = true
+
+    const guestItems = readGuestCart()
+    const validGuestPayload = guestItems
+      .filter((item) => item?.bookId && item?.format && Number(item?.quantity) > 0)
+      .map((item) => ({
+        bookId: String(item.bookId),
+        format: item.format,
+        quantity: Number(item.quantity),
+      }))
+
+    const requestPromise =
+      validGuestPayload.length > 0
+        ? cartService.mergeCart(validGuestPayload).then((merged) => {
+            clearGuestCartStorage()
+            return { items: merged.items, adjustments: merged.adjustments || [] }
+          })
+        : cartService.getCart({ signal: controller.signal }).then((cart) => ({
+            items: cart.items,
+            adjustments: [],
+          }))
+
+    requestPromise
+      .then(({ items: serverItems, adjustments }) => {
+        if (!active) return
+        setItems(serverItems)
+        if (adjustments.length > 0) {
+          setMergeAdjustments(adjustments)
+        }
+      })
+      .catch((err) => {
+        if (!active || err.name === 'AbortError') return
+        setError(err.message || 'Unable to load your cart.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [isAuthenticated])
+
+  const updateGuestCart = useCallback((updater) => {
     setItems((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater
-      const storageKey = userId ? getUserCartKey(userId) : GUEST_CART_KEY
-      writeCart(storageKey, next)
+      writeGuestCart(next)
       return next
     })
-  }
+  }, [])
 
-  const addToCart = (book, format, amount = 1) => {
-    const selectedFormat = format || getBookFormats(book)[0]
-    const maxCopies = book.availableCopies ?? 0
-    if (!selectedFormat || maxCopies <= 0 || amount <= 0) return
+  const addToCart = useCallback(
+    async (book, format, amount = 1) => {
+      const bookId = String(book.id || book._id)
+      const selectedFormat = format || getBookFormats(book)[0]
+      const { available } = getFormatInventory(book, selectedFormat)
 
-    updateAndPersist((prev) => {
-      const totalForBook = prev
-        .filter((item) => item.id === book.id)
-        .reduce((sum, item) => sum + item.quantity, 0)
-      const remaining = Math.max(maxCopies - totalForBook, 0)
-      if (remaining <= 0) return prev
+      if (!selectedFormat || amount <= 0) {
+        return
+      }
 
-      const toAdd = Math.min(amount, remaining)
-      const existing = prev.find(
-        (item) => item.id === book.id && item.format === selectedFormat,
+      setError('')
+
+      if (isAuthenticated) {
+        setMutating(true)
+        try {
+          const updated = await cartService.addItem({
+            bookId,
+            format: selectedFormat,
+            quantity: amount,
+          })
+          setItems(updated.items)
+        } catch (err) {
+          setError(err.message || 'Unable to add item to cart.')
+          throw err
+        } finally {
+          setMutating(false)
+        }
+        return
+      }
+
+      if (available <= 0) {
+        const err = new Error(`"${book.title}" is currently out of stock in this format.`)
+        setError(err.message)
+        throw err
+      }
+
+      let stockError = null
+      updateGuestCart((prev) => {
+        const existing = prev.find(
+          (item) => item.bookId === bookId && item.format === selectedFormat,
+        )
+        const nextQty = (existing?.quantity || 0) + amount
+
+        if (nextQty > available) {
+          stockError = new Error(
+            `Only ${available} ${available === 1 ? 'copy' : 'copies'} available for "${book.title}".`,
+          )
+          return prev
+        }
+
+        if (existing) {
+          return prev.map((item) =>
+            item.bookId === bookId && item.format === selectedFormat
+              ? {
+                  ...item,
+                  availableCopies: available,
+                  quantity: nextQty,
+                  inStock: available >= nextQty,
+                }
+              : item,
+          )
+        }
+
+        return [
+          ...prev,
+          {
+            id: `${bookId}:${selectedFormat}`,
+            cartKey: `${bookId}:${selectedFormat}`,
+            bookId,
+            title: book.title,
+            author: book.author,
+            category: book.category,
+            coverImage: book.coverImage,
+            format: selectedFormat,
+            availableCopies: available,
+            inStock: available >= amount,
+            quantity: amount,
+          },
+        ]
+      })
+
+      if (stockError) {
+        setError(stockError.message)
+        throw stockError
+      }
+    },
+    [isAuthenticated, updateGuestCart],
+  )
+
+  const removeFromCart = useCallback(
+    async (bookId, format, itemId) => {
+      const targetBookId = String(bookId)
+      setError('')
+
+      if (isAuthenticated) {
+        const matched = items.find(
+          (item) =>
+            (itemId && item.id === itemId) ||
+            (item.bookId === targetBookId && item.format === format),
+        )
+        const targetId = matched?.id || itemId || `${targetBookId}:${format}`
+
+        setMutating(true)
+        try {
+          const updated = await cartService.removeItem(targetId)
+          setItems(updated.items)
+        } catch (err) {
+          setError(err.message || 'Unable to remove item from cart.')
+          throw err
+        } finally {
+          setMutating(false)
+        }
+        return
+      }
+
+      updateGuestCart((prev) =>
+        prev.filter((item) => !(item.bookId === targetBookId && item.format === format)),
       )
+    },
+    [isAuthenticated, items, updateGuestCart],
+  )
 
-      if (existing) {
-        return prev.map((item) =>
-          item.id === book.id && item.format === selectedFormat
-            ? { ...item, availableCopies: maxCopies, quantity: item.quantity + toAdd }
-            : item,
+  const updateQuantity = useCallback(
+    async (bookId, format, quantity, itemId) => {
+      const targetBookId = String(bookId)
+      if (quantity <= 0) {
+        await removeFromCart(targetBookId, format, itemId)
+        return
+      }
+
+      setError('')
+
+      if (isAuthenticated) {
+        const matched = items.find(
+          (item) =>
+            (itemId && item.id === itemId) ||
+            (item.bookId === targetBookId && item.format === format),
+        )
+        const targetId = matched?.id || itemId || `${targetBookId}:${format}`
+
+        setMutating(true)
+        try {
+          const updated = await cartService.updateItem(targetId, { quantity })
+          setItems(updated.items)
+        } catch (err) {
+          setError(err.message || 'Unable to update item quantity.')
+          throw err
+        } finally {
+          setMutating(false)
+        }
+        return
+      }
+
+      updateGuestCart((prev) =>
+        prev.map((item) => {
+          if (!(item.bookId === targetBookId && item.format === format)) return item
+          const maxForEntry = Math.max(item.availableCopies ?? quantity, 1)
+          const capped = Math.min(quantity, maxForEntry)
+          return {
+            ...item,
+            quantity: capped,
+            inStock: (item.availableCopies ?? capped) >= capped,
+          }
+        }),
+      )
+    },
+    [isAuthenticated, items, removeFromCart, updateGuestCart],
+  )
+
+  const clearCart = useCallback(() => {
+    setItems([])
+    setError('')
+    setMergeAdjustments([])
+    if (!isAuthenticated) {
+      clearGuestCartStorage()
+    }
+  }, [isAuthenticated])
+
+  const refreshCart = useCallback(async () => {
+    if (!isAuthenticated) return
+    setLoading(true)
+    setError('')
+    try {
+      const cart = await cartService.getCart()
+      setItems(cart.items)
+    } catch (err) {
+      setError(err.message || 'Unable to refresh cart.')
+    } finally {
+      setLoading(false)
+    }
+  }, [isAuthenticated])
+
+  const getItemQuantity = useCallback(
+    (bookId, format) => {
+      const targetBookId = String(bookId)
+      if (format) {
+        return (
+          items.find((item) => item.bookId === targetBookId && item.format === format)?.quantity ??
+          0
         )
       }
-
-      return [
-        ...prev,
-        {
-          ...book,
-          format: selectedFormat,
-          cartKey: `${book.id}:${selectedFormat}`,
-          quantity: toAdd,
-        },
-      ]
-    })
-  }
-
-  const updateQuantity = (bookId, format, quantity) => {
-    updateAndPersist((prev) => {
-      if (quantity <= 0) {
-        return prev.filter((item) => !(item.id === bookId && item.format === format))
-      }
-
-      const otherFormatsQty = prev
-        .filter((item) => item.id === bookId && item.format !== format)
+      return items
+        .filter((item) => item.bookId === targetBookId)
         .reduce((sum, item) => sum + item.quantity, 0)
-
-      return prev.map((item) => {
-        if (!(item.id === bookId && item.format === format)) return item
-        const maxForEntry = Math.max((item.availableCopies ?? quantity) - otherFormatsQty, 1)
-        return { ...item, quantity: Math.min(quantity, maxForEntry) }
-      })
-    })
-  }
-
-  const removeFromCart = (bookId, format) => {
-    updateAndPersist((prev) =>
-      prev.filter((item) => !(item.id === bookId && item.format === format)),
-    )
-  }
-
-  const clearCart = () => updateAndPersist([])
-
-  const getItemQuantity = (bookId, format) => {
-    if (format) {
-      return items.find((item) => item.id === bookId && item.format === format)?.quantity ?? 0
-    }
-    return items
-      .filter((item) => item.id === bookId)
-      .reduce((sum, item) => sum + item.quantity, 0)
-  }
+    },
+    [items],
+  )
 
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0)
   const totalFee = Number((totalItems * RENTAL_FEE_PER_BOOK).toFixed(2))
@@ -163,10 +312,17 @@ function CartSessionProvider({ userId, children }) {
         items,
         totalItems,
         totalFee,
+        loading,
+        mutating,
+        error,
+        clearError: () => setError(''),
+        mergeAdjustments,
+        dismissMergeAdjustments: () => setMergeAdjustments([]),
         addToCart,
         updateQuantity,
         removeFromCart,
         clearCart,
+        refreshCart,
         getItemQuantity,
       }}
     >

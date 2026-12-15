@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY, authService } from '../services/api'
 
 const AuthContext = createContext(null)
@@ -16,28 +16,42 @@ function readSavedUser() {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readSavedUser)
 
-  const persistSession = (sessionUser, token) => {
-    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(sessionUser))
+  const persistSession = useCallback((sessionUser, token) => {
+    const normalizedUser = {
+      id: sessionUser.id || sessionUser._id,
+      name: sessionUser.name,
+      email: sessionUser.email,
+    }
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(normalizedUser))
     localStorage.setItem(AUTH_TOKEN_KEY, token)
-    setUser(sessionUser)
-  }
+    setUser(normalizedUser)
+    return normalizedUser
+  }, [])
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(AUTH_USER_KEY)
+    localStorage.removeItem(AUTH_TOKEN_KEY)
+    setUser(null)
+  }, [])
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      logout()
+    }
+    window.addEventListener('library:unauthorized', handleUnauthorized)
+    return () => {
+      window.removeEventListener('library:unauthorized', handleUnauthorized)
+    }
+  }, [logout])
 
   const login = async (credentials) => {
     const { user: loggedInUser, token } = await authService.login(credentials)
-    persistSession(loggedInUser, token)
-    return loggedInUser
+    return persistSession(loggedInUser, token)
   }
 
   const register = async (details) => {
     const { user: registeredUser, token } = await authService.register(details)
-    persistSession(registeredUser, token)
-    return registeredUser
-  }
-
-  const logout = () => {
-    localStorage.removeItem(AUTH_USER_KEY)
-    localStorage.removeItem(AUTH_TOKEN_KEY)
-    setUser(null)
+    return persistSession(registeredUser, token)
   }
 
   return (

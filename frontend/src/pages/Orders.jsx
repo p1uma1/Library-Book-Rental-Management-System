@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '../context/AuthContext'
+import { formatFormatLabel } from '../constants/books'
 import { orderService } from '../services/api'
 
 function formatDate(dateInput) {
@@ -11,14 +12,68 @@ function formatDate(dateInput) {
 }
 
 export default function Orders() {
-  const { user } = useAuth()
-  const orders = orderService.getOrders(user?.id)
+  const [reloadTick, setReloadTick] = useState(0)
+  const [ordersState, setOrdersState] = useState({
+    key: '',
+    orders: [],
+    error: '',
+  })
+
+  const requestKey = String(reloadTick)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    orderService
+      .getOrders({}, { signal: controller.signal })
+      .then((data) => {
+        if (!active) return
+        setOrdersState({
+          key: requestKey,
+          orders: data.orders || [],
+          error: '',
+        })
+      })
+      .catch((err) => {
+        if (!active || err.name === 'AbortError') return
+        setOrdersState({
+          key: requestKey,
+          orders: [],
+          error: err.message || 'Unable to load your orders.',
+        })
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [requestKey])
+
+  const loading = ordersState.key !== requestKey
+  const error = loading ? '' : ordersState.error
+  const orders = ordersState.orders
 
   return (
     <section>
       <h1 className="h3 mb-4">My Orders</h1>
 
-      {orders.length === 0 ? (
+      {error ? (
+        <div className="card p-4 text-center">
+          <p className="text-danger mb-3">{error}</p>
+          <div>
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              onClick={() => setReloadTick((tick) => tick + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : loading ? (
+        <div className="card p-4 text-center text-body-secondary">Loading orders...</div>
+      ) : orders.length === 0 ? (
         <div className="card p-4">
           <p className="text-body-secondary mb-3">You have no rental orders yet.</p>
           <div>
@@ -35,7 +90,9 @@ export default function Orders() {
                 <div className="d-flex flex-wrap gap-3">
                   <span>
                     <span className="text-body-secondary">Order:</span>{' '}
-                    <strong>{order.id}</strong>
+                    <Link to={`/orders/${order.id}`} className="fw-semibold">
+                      {order.id}
+                    </Link>
                   </span>
                   <span>
                     <span className="text-body-secondary">Rented:</span>{' '}
@@ -46,7 +103,12 @@ export default function Orders() {
                     <strong>{formatDate(order.dueDate)}</strong>
                   </span>
                 </div>
-                <span className="fw-semibold">Total: ${order.totalFee.toFixed(2)}</span>
+                <div className="d-flex align-items-center gap-3">
+                  <span className="fw-semibold">Total: ${Number(order.totalFee).toFixed(2)}</span>
+                  <Link to={`/orders/${order.id}`} className="btn btn-outline-secondary btn-sm">
+                    Details
+                  </Link>
+                </div>
               </div>
 
               <div className="table-responsive">
@@ -69,7 +131,9 @@ export default function Orders() {
                           <div className="text-body-secondary small">{item.author}</div>
                         </td>
                         <td>
-                          <span className="badge badge-neutral">{item.format}</span>
+                          <span className="badge badge-neutral">
+                            {formatFormatLabel(item.format)}
+                          </span>
                         </td>
                         <td>{item.quantity}</td>
                         <td className="text-end pe-3">

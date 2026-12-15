@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
-import { RENTAL_DURATION_DAYS, RENTAL_FEE_PER_BOOK } from '../data/mockBooks'
+import { RENTAL_DURATION_DAYS, RENTAL_FEE_PER_BOOK, formatFormatLabel } from '../constants/books'
 import { orderService } from '../services/api'
 
 function formatDate(dateInput) {
@@ -15,8 +15,9 @@ function formatDate(dateInput) {
 
 export default function Checkout() {
   const { user } = useAuth()
-  const { items, totalItems, totalFee, clearCart } = useCart()
+  const { items, totalItems, totalFee, loading, clearCart, refreshCart } = useCart()
   const [confirmedOrder, setConfirmedOrder] = useState(null)
+  const [emailSent, setEmailSent] = useState(true)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -31,11 +32,16 @@ export default function Checkout() {
     setError('')
     setSubmitting(true)
     try {
-      const order = await orderService.createOrder({ user, items })
+      const { order, emailSent: sent } = await orderService.checkout()
       clearCart()
       setConfirmedOrder(order)
+      setEmailSent(sent)
     } catch (err) {
       setError(err.message || 'Unable to complete checkout.')
+      // Refresh cart so latest availability is shown if stock changed
+      if (err.status === 409) {
+        refreshCart()
+      }
     } finally {
       setSubmitting(false)
     }
@@ -47,8 +53,16 @@ export default function Checkout() {
         <div className="alert alert-confirmed mb-4" role="status">
           <div className="fw-semibold mb-1">Rental Confirmed &middot; {confirmedOrder.id}</div>
           <div className="small">
-            A confirmation summary has been prepared for <strong>{confirmedOrder.userEmail}</strong>
-            .
+            {emailSent ? (
+              <>
+                A confirmation email has been sent to <strong>{confirmedOrder.userEmail}</strong>.
+              </>
+            ) : (
+              <>
+                Your rental is confirmed, though we could not deliver the confirmation email to{' '}
+                <strong>{confirmedOrder.userEmail}</strong> right now.
+              </>
+            )}
           </div>
         </div>
 
@@ -56,7 +70,7 @@ export default function Checkout() {
           <div className="row g-3 pb-3 mb-3 border-bottom small">
             <div className="col-6 col-md-3">
               <div className="text-body-secondary">Order ID</div>
-              <div className="fw-semibold">{confirmedOrder.id}</div>
+              <div className="fw-semibold text-break">{confirmedOrder.id}</div>
             </div>
             <div className="col-6 col-md-3">
               <div className="text-body-secondary">Rental Date</div>
@@ -68,7 +82,7 @@ export default function Checkout() {
             </div>
             <div className="col-6 col-md-3">
               <div className="text-body-secondary">Total Rental Fee</div>
-              <div className="fw-semibold">${confirmedOrder.totalFee.toFixed(2)}</div>
+              <div className="fw-semibold">${Number(confirmedOrder.totalFee).toFixed(2)}</div>
             </div>
           </div>
 
@@ -91,7 +105,9 @@ export default function Checkout() {
                       <div className="text-body-secondary small">{item.author}</div>
                     </td>
                     <td>
-                      <span className="badge badge-neutral">{item.format}</span>
+                      <span className="badge badge-neutral">
+                        {formatFormatLabel(item.format)}
+                      </span>
                     </td>
                     <td>{item.quantity}</td>
                     <td className="text-end">
@@ -104,14 +120,26 @@ export default function Checkout() {
           </div>
 
           <div className="d-flex flex-wrap gap-2">
-            <Link to="/orders" className="btn btn-primary btn-sm">
-              View My Orders
+            <Link to={`/orders/${confirmedOrder.id}`} className="btn btn-primary btn-sm">
+              View Order Details
+            </Link>
+            <Link to="/orders" className="btn btn-outline-secondary btn-sm">
+              All Orders
             </Link>
             <Link to="/" className="btn btn-outline-secondary btn-sm">
               Back to Catalog
             </Link>
           </div>
         </div>
+      </section>
+    )
+  }
+
+  if (loading) {
+    return (
+      <section>
+        <h1 className="h3 mb-4">Checkout</h1>
+        <div className="card p-4 text-center text-body-secondary">Loading cart summary...</div>
       </section>
     )
   }
@@ -155,7 +183,9 @@ export default function Checkout() {
                   <div>
                     <div className="d-flex flex-wrap align-items-center gap-2">
                       <span className="fw-medium">{item.title}</span>
-                      <span className="badge badge-neutral">{item.format}</span>
+                      <span className="badge badge-neutral">
+                        {formatFormatLabel(item.format)}
+                      </span>
                     </div>
                     <div className="text-body-secondary small">
                       {item.author} &middot; Qty: {item.quantity}
@@ -190,8 +220,9 @@ export default function Checkout() {
               <span className="fs-5 fw-semibold">${totalFee.toFixed(2)}</span>
             </div>
             <p className="text-body-secondary small mb-3">
-              Mock checkout &mdash; no real payment is processed (${RENTAL_FEE_PER_BOOK.toFixed(2)}{' '}
-              flat fee per copy, {RENTAL_DURATION_DAYS}-day rental).
+              Simulated checkout &mdash; no real payment is processed ($
+              {RENTAL_FEE_PER_BOOK.toFixed(2)} flat fee per copy, {RENTAL_DURATION_DAYS}-day
+              rental).
             </p>
             <button
               type="button"

@@ -6,6 +6,7 @@ import Cart from './pages/Cart'
 import Catalog from './pages/Catalog'
 import Checkout from './pages/Checkout'
 import Login from './pages/Login'
+import OrderDetails from './pages/OrderDetails'
 import Orders from './pages/Orders'
 import Register from './pages/Register'
 
@@ -33,6 +34,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <Orders />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/orders/:id"
+            element={
+              <ProtectedRoute>
+                <OrderDetails />
               </ProtectedRoute>
             }
           />

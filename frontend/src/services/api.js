@@ -1,51 +1,95 @@
-import mockBooks, {
-  RENTAL_DURATION_DAYS,
-  RENTAL_FEE_PER_BOOK,
-  getBookFormats,
-} from '../data/mockBooks'
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
+  /\/$/,
+  '',
+)
+const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '')
 
 export const AUTH_TOKEN_KEY = 'library_auth_token'
 export const AUTH_USER_KEY = 'library_auth_user'
-const MOCK_USERS_KEY = 'library_mock_users'
-const MOCK_STOCK_KEY = 'library_mock_stock_overrides'
-const ORDERS_KEY_PREFIX = 'library_orders_user_'
 
-const DEFAULT_DEMO_USER = {
-  id: 'user-demo-1',
-  name: 'Demo Reader',
-  email: 'demo@library.com',
-  password: 'password123',
+export function resolveCoverUrl(coverUrl) {
+  if (!coverUrl) return ''
+  if (/^https?:\/\//i.test(coverUrl)) return coverUrl
+  if (coverUrl.startsWith('/')) return `${API_ORIGIN}${coverUrl}`
+  return `${API_ORIGIN}/${coverUrl}`
 }
 
-function readStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : fallback
-  } catch {
-    return fallback
+function mapBook(book) {
+  if (!book) return null
+  return {
+    ...book,
+    id: book.id || book._id,
+    coverImage: resolveCoverUrl(book.coverUrl || book.coverImage),
   }
 }
 
-function writeStorage(key, value) {
-  localStorage.setItem(key, JSON.stringify(value))
+function mapCart(cart) {
+  if (!cart) {
+    return {
+      items: [],
+      totalItems: 0,
+      totalFee: 0,
+      adjustments: [],
+    }
+  }
+
+  return {
+    ...cart,
+    items: Array.isArray(cart.items)
+      ? cart.items.map((item) => ({
+          ...item,
+          id: item.id || item._id,
+          bookId: item.bookId,
+          cartKey: `${item.bookId}:${item.format}`,
+          coverImage: resolveCoverUrl(item.coverUrl || item.coverImage),
+        }))
+      : [],
+    adjustments: Array.isArray(cart.adjustments) ? cart.adjustments : [],
+  }
+}
+
+function mapOrder(order) {
+  if (!order) return null
+  return {
+    ...order,
+    id: order.id || order._id,
+    items: Array.isArray(order.items)
+      ? order.items.map((item) => ({
+          ...item,
+          coverImage: resolveCoverUrl(item.coverUrl || item.coverImage),
+        }))
+      : [],
+  }
 }
 
 async function request(endpoint, options = {}) {
   const token = localStorage.getItem(AUTH_TOKEN_KEY)
+  const { headers: customHeaders, ...restOptions } = options
+
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...restOptions,
     headers: {
-      'Content-Type': 'application/json',
+      ...(restOptions.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
+      ...customHeaders,
     },
-    ...options,
   })
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.message || `API error: ${response.status}`)
+    const error = new Error(errorBody?.message || `API error: ${response.status}`)
+    error.status = response.status
+    error.details = errorBody?.details
+
+    if (response.status === 401 && token && !endpoint.startsWith('/auth/')) {
+      window.dispatchEvent(new CustomEvent('library:unauthorized'))
+    }
+
+    throw error
+  }
+
+  if (response.status === 204) {
+    return null
   }
 
   return response.json()
@@ -57,189 +101,101 @@ export const api = {
     request(endpoint, { ...options, method: 'POST', body: JSON.stringify(body) }),
   put: (endpoint, body, options) =>
     request(endpoint, { ...options, method: 'PUT', body: JSON.stringify(body) }),
+  patch: (endpoint, body, options) =>
+    request(endpoint, { ...options, method: 'PATCH', body: JSON.stringify(body) }),
   delete: (endpoint, options) => request(endpoint, { ...options, method: 'DELETE' }),
-}
-
-function getMockUsers() {
-  const users = readStorage(MOCK_USERS_KEY, null)
-  if (Array.isArray(users) && users.length > 0) {
-    return users
-  }
-  const seeded = [DEFAULT_DEMO_USER]
-  writeStorage(MOCK_USERS_KEY, seeded)
-  return seeded
-}
-
-function getBooksWithStock() {
-  const stockOverrides = readStorage(MOCK_STOCK_KEY, {})
-  return mockBooks.map((book) => ({
-    ...book,
-    availableCopies:
-      typeof stockOverrides[book.id] === 'number'
-        ? stockOverrides[book.id]
-        : book.availableCopies,
-  }))
 }
 
 export const authService = {
   async login({ email, password }) {
-    const normalizedEmail = email.trim().toLowerCase()
-    const users = getMockUsers()
-    const match = users.find(
-      (u) => u.email.toLowerCase() === normalizedEmail && u.password === password,
-    )
-
-    if (!match) {
-      throw new Error('Invalid email or password.')
-    }
-
-    const user = { id: match.id, name: match.name, email: match.email }
-    const token = `mock-jwt-${match.id}-${Date.now()}`
-    return { user, token }
+    return api.post('/auth/login', { email, password })
   },
 
   async register({ name, email, password }) {
-    const trimmedName = name.trim()
-    const normalizedEmail = email.trim().toLowerCase()
-
-    if (!trimmedName) {
-      throw new Error('Name is required.')
-    }
-    if (password.length < 6) {
-      throw new Error('Password must be at least 6 characters.')
-    }
-
-    const users = getMockUsers()
-    if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-      throw new Error('An account with this email already exists.')
-    }
-
-    const newUser = {
-      id: `user-${Date.now()}`,
-      name: trimmedName,
-      email: normalizedEmail,
-      password,
-    }
-    writeStorage(MOCK_USERS_KEY, [...users, newUser])
-
-    const user = { id: newUser.id, name: newUser.name, email: newUser.email }
-    const token = `mock-jwt-${newUser.id}-${Date.now()}`
-    return { user, token }
+    return api.post('/auth/register', { name, email, password })
   },
 }
 
 export const bookService = {
-  getBooks({
-    search = '',
-    category = '',
-    format = '',
-    availability = 'All',
-    page = 1,
-    limit = 10,
-  } = {}) {
-    const allBooks = getBooksWithStock()
-    const query = search.trim().toLowerCase()
+  async getBooks(
+    { search = '', category = '', format = '', availability = 'all', page = 1, limit = 10 } = {},
+    options = {},
+  ) {
+    const params = new URLSearchParams()
+    if (search.trim()) params.set('search', search.trim())
+    if (category) params.set('category', category)
+    if (format) params.set('format', format)
+    if (availability && availability.toLowerCase() !== 'all') {
+      params.set('availability', availability.toLowerCase())
+    }
+    params.set('page', String(page))
+    params.set('limit', String(limit))
 
-    const filtered = allBooks.filter((book) => {
-      const matchesSearch =
-        !query ||
-        book.title.toLowerCase().includes(query) ||
-        book.author.toLowerCase().includes(query) ||
-        book.description.toLowerCase().includes(query)
-      const matchesCategory = !category || book.category === category
-      const matchesFormat = !format || getBookFormats(book).includes(format)
-      const matchesAvailability = availability !== 'Available' || book.availableCopies > 0
-      return matchesSearch && matchesCategory && matchesFormat && matchesAvailability
-    })
-
-    const safeLimit = Math.max(1, Number(limit) || 10)
-    const total = filtered.length
-    const totalPages = Math.max(1, Math.ceil(total / safeLimit))
-    const safePage = Math.min(Math.max(1, Number(page) || 1), totalPages)
-    const startIndex = (safePage - 1) * safeLimit
-    const books = filtered.slice(startIndex, startIndex + safeLimit)
-
+    const data = await api.get(`/books?${params.toString()}`, options)
     return {
-      books,
-      total,
-      page: safePage,
-      limit: safeLimit,
-      totalPages,
+      ...data,
+      books: Array.isArray(data.books) ? data.books.map(mapBook) : [],
     }
   },
 
-  getBookById(id) {
-    return getBooksWithStock().find((book) => String(book.id) === String(id)) || null
+  async getBookById(id, options = {}) {
+    const data = await api.get(`/books/${encodeURIComponent(id)}`, options)
+    return mapBook(data)
+  },
+}
+
+export const cartService = {
+  async getCart(options = {}) {
+    const data = await api.get('/cart', options)
+    return mapCart(data)
+  },
+
+  async addItem({ bookId, format, quantity = 1 }) {
+    const data = await api.post('/cart/items', { bookId, format, quantity })
+    return mapCart(data)
+  },
+
+  async updateItem(itemId, { quantity }) {
+    const data = await api.patch(`/cart/items/${encodeURIComponent(itemId)}`, { quantity })
+    return mapCart(data)
+  },
+
+  async removeItem(itemId) {
+    const data = await api.delete(`/cart/items/${encodeURIComponent(itemId)}`)
+    return mapCart(data)
+  },
+
+  async mergeCart(items) {
+    const data = await api.post('/cart/merge', { items })
+    return mapCart(data)
   },
 }
 
 export const orderService = {
-  getOrders(userId) {
-    if (!userId) return []
-    return readStorage(`${ORDERS_KEY_PREFIX}${userId}`, [])
+  async checkout() {
+    const data = await api.post('/orders/checkout', {})
+    return {
+      order: mapOrder(data.order),
+      emailSent: Boolean(data.emailSent),
+    }
   },
 
-  async createOrder({ user, items }) {
-    if (!user?.id) {
-      throw new Error('You must be logged in to complete checkout.')
+  async getOrders({ page, limit } = {}, options = {}) {
+    const params = new URLSearchParams()
+    if (page !== undefined) params.set('page', String(page))
+    if (limit !== undefined) params.set('limit', String(limit))
+    const query = params.toString()
+
+    const data = await api.get(`/orders${query ? `?${query}` : ''}`, options)
+    return {
+      ...data,
+      orders: Array.isArray(data.orders) ? data.orders.map(mapOrder) : [],
     }
-    if (!items || items.length === 0) {
-      throw new Error('Your cart is empty.')
-    }
+  },
 
-    const currentBooks = getBooksWithStock()
-    const stockOverrides = readStorage(MOCK_STOCK_KEY, {})
-
-    // Validate available copies per book across formats
-    const qtyByBookId = {}
-    for (const item of items) {
-      qtyByBookId[item.id] = (qtyByBookId[item.id] || 0) + item.quantity
-    }
-
-    for (const [bookId, requestedQty] of Object.entries(qtyByBookId)) {
-      const book = currentBooks.find((b) => String(b.id) === String(bookId))
-      if (!book || book.availableCopies < requestedQty) {
-        throw new Error(
-          `Not enough copies available for "${book?.title || 'selected book'}".`,
-        )
-      }
-      stockOverrides[book.id] = book.availableCopies - requestedQty
-    }
-
-    writeStorage(MOCK_STOCK_KEY, stockOverrides)
-
-    const orderDate = new Date()
-    const dueDate = new Date(orderDate)
-    dueDate.setDate(dueDate.getDate() + RENTAL_DURATION_DAYS)
-
-    const totalCopies = items.reduce((sum, item) => sum + item.quantity, 0)
-    const totalFee = Number((totalCopies * RENTAL_FEE_PER_BOOK).toFixed(2))
-
-    const order = {
-      id: `ORD-${Date.now().toString().slice(-6)}`,
-      userId: user.id,
-      userName: user.name,
-      userEmail: user.email,
-      items: items.map((item) => ({
-        bookId: item.id,
-        title: item.title,
-        author: item.author,
-        coverImage: item.coverImage,
-        category: item.category,
-        format: item.format,
-        quantity: item.quantity,
-        feePerCopy: RENTAL_FEE_PER_BOOK,
-      })),
-      totalCopies,
-      totalFee,
-      orderDate: orderDate.toISOString(),
-      dueDate: dueDate.toISOString(),
-    }
-
-    const existingOrders = readStorage(`${ORDERS_KEY_PREFIX}${user.id}`, [])
-    writeStorage(`${ORDERS_KEY_PREFIX}${user.id}`, [order, ...existingOrders])
-
-    return order
+  async getOrderById(id, options = {}) {
+    const data = await api.get(`/orders/${encodeURIComponent(id)}`, options)
+    return mapOrder(data)
   },
 }
 

@@ -1,3 +1,5 @@
+import { formatFormatLabel } from '../constants/books'
+
 export default function BookFilters({
   search,
   onSearchChange,
@@ -45,7 +47,7 @@ export default function BookFilters({
           <option value="">All Formats</option>
           {formats.map((fmt) => (
             <option key={fmt} value={fmt}>
-              {fmt}
+              {formatFormatLabel(fmt)}
             </option>
           ))}
         </select>
@@ -56,11 +58,15 @@ export default function BookFilters({
           value={availability}
           onChange={(e) => onAvailabilityChange(e.target.value)}
         >
-          {availabilities.map((avl) => (
-            <option key={avl} value={avl}>
-              {avl}
-            </option>
-          ))}
+          {availabilities.map((avl) => {
+            const value = typeof avl === 'string' ? avl : avl.value
+            const label = typeof avl === 'string' ? avl : avl.label
+            return (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            )
+          })}
         </select>
       </div>
     </div>

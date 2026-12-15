@@ -71,10 +71,6 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="alert alert-neutral py-2 px-3 small mt-3 mb-0">
-            Demo account: <strong>demo@library.com</strong> / <strong>password123</strong>
-          </div>
-
           <p className="text-body-secondary small text-center mt-3 mb-0">
             Don&apos;t have an account?{' '}
             <Link to="/register" state={location.state}>
