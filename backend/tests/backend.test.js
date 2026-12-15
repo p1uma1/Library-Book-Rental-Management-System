@@ -8,11 +8,16 @@ import app from "../src/app.js";
 import User from "../src/models/User.js";
 import Book from "../src/models/Book.js";
 import Cart from "../src/models/Cart.js";
+import EmailJob from "../src/models/EmailJob.js";
 import {
     buildBookFilter,
     buildBookSearchPipeline,
     serializeBook
 } from "../src/services/bookService.js";
+import {
+    getNextRetryDelayMs,
+    isPermanentEmailError
+} from "../src/services/emailWorker.js";
 
 function request(method, url) {
     return new Promise((resolve, reject) => {
@@ -155,5 +160,36 @@ describe("Auth protection", () => {
         for (const [method, url] of protectedRoutes) {
             assert.equal(await request(method, url), 401, `${method} ${url}`);
         }
+    });
+});
+
+describe("Email job retry strategy", () => {
+    it("uses exponential backoff (1m, 2m, 4m, 8m) and stops after 5 attempts", () => {
+        const min = 60 * 1000;
+        assert.equal(getNextRetryDelayMs(1), 1 * min);
+        assert.equal(getNextRetryDelayMs(2), 2 * min);
+        assert.equal(getNextRetryDelayMs(3), 4 * min);
+        assert.equal(getNextRetryDelayMs(4), 8 * min);
+        assert.equal(getNextRetryDelayMs(5), null);
+    });
+
+    it("distinguishes permanent SMTP/recipient errors from transient failures", () => {
+        assert.equal(isPermanentEmailError({ responseCode: 550 }), true);
+        assert.equal(isPermanentEmailError({ code: "EENVELOPE" }), true);
+        assert.equal(isPermanentEmailError({ responseCode: 421 }), false);
+        assert.equal(isPermanentEmailError({ code: "ETIMEDOUT" }), false);
+    });
+
+    it("uses emailJobs collection with status+nextRetryAt and unique orderId indexes", () => {
+        assert.equal(EmailJob.collection.name, "emailJobs");
+        const indexes = EmailJob.schema.indexes();
+        assert.ok(
+            indexes.some(([keys]) => keys.status === 1 && keys.nextRetryAt === 1)
+        );
+        assert.ok(
+            indexes.some(
+                ([keys, opts]) => keys.orderId === 1 && opts?.unique === true
+            )
+        );
     });
 });

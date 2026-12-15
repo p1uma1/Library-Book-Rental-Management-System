@@ -59,8 +59,9 @@ export default function Checkout() {
               </>
             ) : (
               <>
-                Your rental is confirmed, though we could not deliver the confirmation email to{' '}
-                <strong>{confirmedOrder.userEmail}</strong> right now.
+                Your rental is confirmed. The confirmation email to{' '}
+                <strong>{confirmedOrder.userEmail}</strong> is queued and will be retried
+                automatically.
               </>
             )}
           </div>

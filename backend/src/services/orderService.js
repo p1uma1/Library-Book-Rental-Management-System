@@ -1,13 +1,14 @@
 import mongoose from "mongoose";
 import Book from "../models/Book.js";
 import Cart from "../models/Cart.js";
+import EmailJob from "../models/EmailJob.js";
 import Order from "../models/Order.js";
 import {
     RENTAL_DURATION_DAYS,
     RENTAL_FEE_PER_BOOK
 } from "../constants/bookConstants.js";
 import { AppError } from "../utils/AppError.js";
-import { sendOrderConfirmation } from "./emailService.js";
+import { processEmailJobForOrder } from "./emailWorker.js";
 
 function roundCurrency(amount) {
     return Number(amount.toFixed(2));
@@ -168,6 +169,20 @@ export async function checkoutCart(user) {
                 { session }
             );
 
+            await EmailJob.create(
+                [
+                    {
+                        orderId: order._id,
+                        status: "pending",
+                        attempts: 0,
+                        nextRetryAt: orderDate,
+                        lastError: null,
+                        sentAt: null
+                    }
+                ],
+                { session }
+            );
+
             await Cart.updateOne(
                 { _id: cart._id },
                 { $set: { items: [] } },
@@ -180,14 +195,13 @@ export async function checkoutCart(user) {
         await session.endSession();
     }
 
-    // 3. Send confirmation email only after successful commit; failures must not roll back the order
+    // 3. Trigger immediate first delivery attempt after commit; failures are retried by the email worker
     let emailSent = false;
     try {
-        await sendOrderConfirmation(createdOrder);
-        emailSent = true;
+        emailSent = await processEmailJobForOrder(createdOrder._id);
     } catch (emailError) {
         console.error(
-            `Order ${createdOrder._id.toString()} committed, but confirmation email failed:`,
+            `Order ${createdOrder._id.toString()} committed, but initial email job trigger failed:`,
             emailError.message
         );
     }
