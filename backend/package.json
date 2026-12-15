@@ -20,7 +20,11 @@
   "main": "index.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "nodemon src/server.js",
+    "seed": "node src/seeds/seedBooks.js",
+    "seed:reset": "node src/seeds/seedBooks.js --reset",
+    "setup:search-index": "node src/seeds/setupSearchIndex.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

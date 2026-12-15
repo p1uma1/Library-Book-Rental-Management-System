@@ -1,17 +1,10 @@
 import mongoose from "mongoose";
+import {
+    BOOK_CATEGORIES,
+    BOOK_FORMATS
+} from "../constants/bookConstants.js";
 
-export const BOOK_CATEGORIES = [
-    "Fiction",
-    "Non-Fiction",
-    "Academic",
-    "Comics"
-];
-
-export const BOOK_FORMATS = [
-    "hardcover",
-    "paperback",
-    "ebook"
-];
+export { BOOK_CATEGORIES, BOOK_FORMATS };
 
 const inventorySchema = new mongoose.Schema(
     {
@@ -92,7 +85,5 @@ const bookSchema = new mongoose.Schema(
         timestamps: true
     }
 );
-
-bookSchema.index({ category: 1 });
 
 export default mongoose.model("Book", bookSchema);

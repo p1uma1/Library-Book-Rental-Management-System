@@ -21,8 +21,7 @@ const cartItemSchema = new mongoose.Schema(
             min: 1,
             validate: Number.isSafeInteger
         }
-    },
-    { _id: false }
+    }
 );
 
 const cartSchema = new mongoose.Schema(

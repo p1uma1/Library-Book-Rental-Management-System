@@ -1,4 +1,5 @@
 import "dotenv/config";
+import mongoose from "mongoose";
 import app from "./app.js";
 import { connectDB } from "./config/database.js";
 
@@ -8,9 +9,20 @@ async function startServer() {
     try {
         await connectDB();
 
-        app.listen(PORT, () => {
+        const server = app.listen(PORT, () => {
             console.log(`Server running on port ${PORT}`);
         });
+
+        const shutdown = async (signal) => {
+            console.log(`Received ${signal}, shutting down gracefully...`);
+            server.close(async () => {
+                await mongoose.connection.close();
+                process.exit(0);
+            });
+        };
+
+        process.on("SIGINT", () => shutdown("SIGINT"));
+        process.on("SIGTERM", () => shutdown("SIGTERM"));
     } catch (error) {
         console.error("Server startup failed:", error);
         process.exit(1);
