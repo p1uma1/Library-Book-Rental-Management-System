@@ -130,9 +130,11 @@ npm run build
 | --- | --- | --- | --- |
 | POST | `/api/auth/register` | No | Register user and return JWT |
 | POST | `/api/auth/login` | No | Login and return JWT |
-| GET | `/api/books` | No | Search, filter (`category`, `format`, `availability`), and paginate books |
+| GET | `/api/books` | No | Search, filter (`category`, `format`, `availability`), and paginate books (`?page=1&limit=12`) |
+| POST | `/api/books` | Yes | Create a book with a cover image uploaded via Multer (`multipart/form-data`, field `cover`) and stored in GridFS |
 | GET | `/api/books/:id` | No | Get book details |
 | GET | `/api/books/:id/cover` | No | Stream cover image from GridFS |
+| POST | `/api/books/:id/cover` | Yes | Upload/replace a book's cover image via Multer (`multipart/form-data`, field `cover`) and store in GridFS |
 | GET | `/api/cart` | Yes | Get user's cart |
 | POST | `/api/cart/items` | Yes | Add item (`bookId`, `format`, `quantity`) |
 | PATCH | `/api/cart/items/:id` | Yes | Update item quantity |
@@ -141,6 +143,19 @@ npm run build
 | POST | `/api/orders/checkout` | Yes | Validate stock, decrement inventory, create order, clear cart, queue email |
 | GET | `/api/orders` | Yes | Get user's order history |
 | GET | `/api/orders/:id` | Yes | Get specific order details |
+
+Example Multer + GridFS book upload (`POST /api/books`):
+
+```bash
+curl -X POST http://localhost:5000/api/books \
+  -H "Authorization: Bearer <JWT_TOKEN>" \
+  -F "title=Neuromancer" \
+  -F "author=William Gibson" \
+  -F "description=A cyberpunk sci-fi novel." \
+  -F "category=Fiction" \
+  -F 'formats={"hardcover":{"total":3,"available":3},"ebook":{"total":5,"available":5}}' \
+  -F "cover=@backend/src/seeds/covers/dune.jpg"
+```
 
 ## Notes
 

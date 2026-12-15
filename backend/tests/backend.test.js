@@ -14,6 +14,7 @@ import {
     buildBookSearchPipeline,
     serializeBook
 } from "../src/services/bookService.js";
+import { validateCreateBookPayload } from "../src/validators/book.validator.js";
 import {
     getNextRetryDelayMs,
     isPermanentEmailError
@@ -142,11 +143,58 @@ describe("Book query & search logic", () => {
         assert.deepEqual(result.offeredFormats, ["hardcover", "paperback"]);
         assert.deepEqual(result.availableFormats, ["hardcover"]);
     });
+
+    it("validates multipart book creation payload and requires a Multer cover file", () => {
+        const fakeFile = {
+            originalname: "cover.jpg",
+            mimetype: "image/jpeg",
+            buffer: Buffer.from("fake-image-bytes")
+        };
+
+        const valid = validateCreateBookPayload(
+            {
+                title: "Neuromancer",
+                author: "William Gibson",
+                description: "Cyberpunk classic.",
+                category: "fiction",
+                formats: JSON.stringify({
+                    hardcover: { total: 3, available: 2 },
+                    "E-Book": { total: 5, available: 5 }
+                })
+            },
+            fakeFile
+        );
+
+        assert.equal(valid.category, "Fiction");
+        assert.deepEqual(valid.formats, {
+            hardcover: { total: 3, available: 2 },
+            paperback: { total: 0, available: 0 },
+            ebook: { total: 5, available: 5 }
+        });
+
+        assert.throws(
+            () =>
+                validateCreateBookPayload(
+                    {
+                        title: "Neuromancer",
+                        author: "William Gibson",
+                        description: "Cyberpunk classic.",
+                        category: "Fiction",
+                        format: "paperback",
+                        availableCopies: 2
+                    },
+                    null
+                ),
+            /Cover image file is required/
+        );
+    });
 });
 
 describe("Auth protection", () => {
-    it("blocks unauthenticated access to cart and order endpoints", async () => {
+    it("blocks unauthenticated access to cart, order, and book upload endpoints", async () => {
         const protectedRoutes = [
+            ["POST", "/api/books"],
+            ["POST", "/api/books/123/cover"],
             ["GET", "/api/cart"],
             ["POST", "/api/cart/items"],
             ["PATCH", "/api/cart/items/123"],

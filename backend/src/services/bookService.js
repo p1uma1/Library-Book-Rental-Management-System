@@ -3,8 +3,10 @@ import { BOOK_FORMATS } from "../constants/bookConstants.js";
 import { BOOKS_SEARCH_INDEX_NAME } from "../config/searchIndex.js";
 import { AppError } from "../utils/AppError.js";
 import {
+    deleteGridFSFileById,
     findGridFSFileById,
-    openGridFSDownloadStream
+    openGridFSDownloadStream,
+    uploadBufferToGridFS
 } from "./gridfsService.js";
 
 export function serializeBook(bookDoc) {
@@ -259,4 +261,82 @@ export async function getBookCoverStream(bookId) {
         contentType,
         stream
     };
+}
+
+export async function createBook({
+    title,
+    author,
+    description,
+    category,
+    formats,
+    coverFile
+}) {
+    const coverImageId = await uploadBufferToGridFS({
+        buffer: coverFile.buffer,
+        filename: coverFile.originalname || "cover-image",
+        contentType: coverFile.mimetype || "application/octet-stream",
+        metadata: {
+            title,
+            author
+        }
+    });
+
+    try {
+        const book = await Book.create({
+            title,
+            author,
+            description,
+            category,
+            coverImageId,
+            formats
+        });
+        return serializeBook(book);
+    } catch (error) {
+        try {
+            await deleteGridFSFileById(coverImageId);
+        } catch {
+            // Best-effort cleanup if book creation fails
+        }
+        throw error;
+    }
+}
+
+export async function updateBookCover(bookId, coverFile) {
+    const book = await Book.findById(bookId);
+    if (!book) {
+        throw new AppError(404, "Book not found");
+    }
+
+    const previousCoverId = book.coverImageId;
+    const newCoverId = await uploadBufferToGridFS({
+        buffer: coverFile.buffer,
+        filename: coverFile.originalname || "cover-image",
+        contentType: coverFile.mimetype || "application/octet-stream",
+        metadata: {
+            title: book.title,
+            author: book.author
+        }
+    });
+
+    try {
+        book.coverImageId = newCoverId;
+        await book.save();
+    } catch (error) {
+        try {
+            await deleteGridFSFileById(newCoverId);
+        } catch {
+            // Best-effort cleanup if saving fails
+        }
+        throw error;
+    }
+
+    if (previousCoverId) {
+        try {
+            await deleteGridFSFileById(previousCoverId);
+        } catch {
+            // Ignore if old GridFS file is already absent
+        }
+    }
+
+    return serializeBook(book);
 }

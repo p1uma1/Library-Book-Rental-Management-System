@@ -118,7 +118,7 @@ export const authService = {
 
 export const bookService = {
   async getBooks(
-    { search = '', category = '', format = '', availability = 'all', page = 1, limit = 10 } = {},
+    { search = '', category = '', format = '', availability = 'all', page = 1, limit = 12 } = {},
     options = {},
   ) {
     const params = new URLSearchParams()

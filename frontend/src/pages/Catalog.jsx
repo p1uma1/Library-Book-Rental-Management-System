@@ -7,7 +7,7 @@ import { useCart } from '../context/CartContext'
 import { BOOK_AVAILABILITIES, BOOK_CATEGORIES, BOOK_FORMATS } from '../constants/books'
 import { bookService } from '../services/api'
 
-const DEFAULT_LIMIT = 10
+const DEFAULT_LIMIT = 12
 const SEARCH_DEBOUNCE_MS = 300
 
 export default function Catalog() {
