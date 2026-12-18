@@ -14,7 +14,7 @@
     "type": "git",
     "url": "git+https://github.com/p1uma1/Library-Book-Rental-Management-System.git"
   },
-  "license": "ISC",
+  "license": "MIT",
   "author": "Nimsara Piumal",
   "type": "module",
   "main": "index.js",

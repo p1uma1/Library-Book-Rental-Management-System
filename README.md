@@ -162,3 +162,7 @@ curl -X POST http://localhost:5000/api/books \
 - **Rental terms**: $2.50 per copy, 14-day rental duration (computed on the server).
 - **Email retries**: Checkout creates a job in `emailJobs`. A background worker runs every 30 seconds and retries transient failures with exponential backoff (1m, 2m, 4m, 8m; max 5 attempts). Permanent errors (e.g. SMTP 5xx / invalid address) fail immediately. Email failure does not roll back the order.
 - **Design notes**: See `backend/DESIGN_CHOICES.md`.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
